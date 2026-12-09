@@ -3,199 +3,16 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import LocationModal, { PickedLocation } from "./LocationModalOSM";
-
+import { MENU_ITEMS } from "./menu";
 
 // Define your restaurant's physical coordinates and maximum delivery range
-const SHOP_LAT = -1.2921; // Replace with your actual latitude
-const SHOP_LON = 36.8219; // Replace with your actual longitude
+const SHOP_LAT = 3.11988; // Replace with your actual latitude
+const SHOP_LON = 35.59642; // Replace with your actual longitude
 const MAX_RADIUS_KM = 30; // Maximum delivery range in kilometers
 const RESTAURANT_VIDEO_URL =
   "/videos/cooking.mp4.mov"; // Placeholder video path
 const RESTAURANT_VIDEO_POSTER =
   "/videos/cooking.mp4.mov";
-
-const MENU_ITEMS = [
-  { 
-    id: 1, 
-    name: "Plain Chips (Regular)", 
-    price: 100, 
-    desc: "Delicious golden crispy regular chips served hot.", 
-    category: "Meals", 
-    tag: "Popular",
-    image: "/images/plain-chips.png.png",
-    requiresId: false
-  },
-  { 
-    id: 2, 
-    name: "The Grand Nyama Choma Platter", 
-    price: 200, 
-    desc: "Charred goat meat served with dense ugali, sukuma wiki, and kachumbari..", 
-    category: "Meals", 
-    tag: "Popular",
-    image: "/images/choma-platter.png.png",
-    requiresId: false
-  },
-  { 
-    id: 3, 
-    name: "Aromatic Beef Pilau and Flaky Chapati", 
-    price: 150, 
-    desc: "Spiced beef pilau rice paired with a flaky chapati and kachumbari.", 
-    category: "Meals", 
-    tag: "Popular",
-    image: "/images/pilau-chapati.png.png",
-    requiresId: false
-  },
-  { 
-    id: 4, 
-    name: "Mandazi chai", 
-    price: 100, 
-    desc: "Steaming masala chai served alongside freshly fried, golden-brown mandazi.", 
-    category: "Meals", 
-    tag: "Popular",
-    image: "/images/mandazi-chai.png",
-    requiresId: false
-  },
-  { 
-    id: 5, 
-    name: "Chips Masala", 
-    price: 150, 
-    desc: "Fresh fries tossed in a rich, deeply seasoned classic spicy masala sauce.", 
-    category: "Meals", 
-    tag: "Top Rated",
-    image: "https://images.unsplash.com/photo-1585109649139-366815a0d713?w=500&auto=format&fit=crop&q=60",
-    requiresId: false
-  },
-  { 
-    id: 6, 
-    name: "Smokie", 
-    price: 40, 
-    desc: "Savory smoked sausage grilled perfectly for a quick, tasty bite.", 
-    category: "Sides", 
-    tag: "Quick Snack",
-    image: "/images/smokie.png.png",
-    requiresId: false
-  },
-  { 
-    id: 7, 
-    name: "Soda 500ml", 
-    price: 40, 
-    desc: "Refreshing carbonated cold soda to pair perfectly with your meal.", 
-    category: "Drinks", 
-    tag: "Chilled",
-    image: "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=500&auto=format&fit=crop&q=60",
-    requiresId: false
-  },
-  { 
-    id: 8, 
-    name: "Mango Juice", 
-    price: 40, 
-    desc: "Sweet and naturally soothing fresh juice made from sweet local mangoes.", 
-    category: "Drinks", 
-    tag: "100% Fruit",
-    image: "/images/mango-juice.png",
-    requiresId: false
-  },
-  { 
-    id: 9, 
-    name: "Passion Juice", 
-    price: 40, 
-    desc: "A bright alternative blend loaded with crisp and energetic tropical notes.", 
-    category: "Drinks", 
-    tag: "Refreshing",
-    image: "/images/passion-juice.png",
-    requiresId: false
-  },
-  { 
-    id: 10, 
-    name: "Ugali fish", 
-    price: 150, 
-    desc: "Delicious ugali served with flavorful fish.", 
-    category: "Meals", 
-    tag: "Popular",
-    image: "/images/ugali-fish.png",
-    requiresId: false
-  },
-  { 
-    id: 11, 
-    name: "boiled egg", 
-    price: 40, 
-    desc: "Delicious boiled egg.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/boiled-egg.png",
-    requiresId: false
-  },
-  { 
-    id: 12, 
-    name: "Donut", 
-    price: 40, 
-    desc: "Delicious donut.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/donut.png",
-    requiresId: false
-  },
-  { 
-    id: 13, 
-    name: "half cake", 
-    price: 40, 
-    desc: "Delicious half cake.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/half-cake.png",
-    requiresId: false
-  },
-   { 
-    id: 14, 
-    name: "meat pie", 
-    price: 40, 
-    desc: "Delicious meat pie.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/meat-pie.png",
-    requiresId: false
-  },
-  { 
-    id: 15, 
-    name: "samosa nyama", 
-    price: 40, 
-    desc: "Delicious samosa with meat.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/samosa-nyama.png",
-    requiresId: false
-  },
-  { 
-    id: 16, 
-    name: "samosa ndengu", 
-    price: 40, 
-    desc: "Delicious samosa with cow peas.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/samosa-ndengu.png",
-    requiresId: false
-  },
-  { 
-    id: 17, 
-    name: "kebab nyama", 
-    price: 40, 
-    desc: "Delicious kebab with meat.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/kebab-nyama.png",
-    requiresId: false
-  },
-  { 
-    id: 18, 
-    name: "kebab viazi", 
-    price: 40, 
-    desc: "Delicious kebab with potatoes.", 
-    category: "Sides", 
-    tag: "Popular",
-    image: "/images/kebab-viazi.png",
-    requiresId: false
-  },
-];
 
 export default function ChipsBaseApp() {
   // Intro gate — Turned off by default since LampIntro file is missing
@@ -207,6 +24,9 @@ export default function ChipsBaseApp() {
   const [locError, setLocError] = useState<string | null>(null);
   const [isBypassed, setIsBypassed] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
+
+  // DELIVERY: exact pin picked in the location modal, sent to the kitchen and rider
+  const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   // Store Operational Hours State
   const [isOpen, setIsOpen] = useState(false);
@@ -232,9 +52,12 @@ export default function ChipsBaseApp() {
   // Realtime Order Live Tracking States
   const [currentOrderId, setCurrentOrderId] = useState<number | null>(null);
   const [liveStatus, setLiveStatus] = useState<string>("Frying");
-  
-  // FIXED: New state to preserve the accurate total price after checkout resets the basket
+
+  // Preserves the accurate total price after checkout resets the basket
   const [finalOrderTotal, setFinalOrderTotal] = useState<number>(0);
+
+  // STOCK: live pantry stock per menu item id (items with no row = unlimited)
+  const [stockMap, setStockMap] = useState<Record<number, number>>({});
 
   const needsIdVerification = Object.entries(cart).some(([id, qty]) => {
     const item = MENU_ITEMS.find((m) => m.id === Number(id));
@@ -274,7 +97,7 @@ export default function ChipsBaseApp() {
     return () => clearInterval(interval);
   }, []);
 
-  // Realtime Database Listener Hook
+  // Realtime Database Listener Hook (order tracking)
   useEffect(() => {
     if (!currentOrderId) return;
 
@@ -300,6 +123,39 @@ export default function ChipsBaseApp() {
       supabase.removeChannel(orderTrackingChannel);
     };
   }, [currentOrderId]);
+
+  // STOCK: load current stock and keep it live
+  const loadStock = async () => {
+    const { data } = await supabase.from("pantry_stock").select("item_id, stock");
+    if (data) {
+      setStockMap(Object.fromEntries(data.map((r) => [r.item_id, r.stock])));
+    }
+  };
+
+  useEffect(() => {
+    loadStock();
+
+    const stockChannel = supabase
+      .channel("customer-stock")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "pantry_stock" },
+        (payload) => {
+          const row = payload.new as { item_id: number; stock: number };
+          if (row?.item_id !== undefined) {
+            setStockMap((prev) => ({ ...prev, [row.item_id]: row.stock }));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(stockChannel);
+    };
+  }, []);
+
+  // How many of an item can still be ordered (untracked items = unlimited)
+  const getAvailable = (id: number) => stockMap[id] ?? Infinity;
 
   const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
     const R = 6371;
@@ -329,6 +185,9 @@ export default function ChipsBaseApp() {
     setShowLocationModal(false);
     setLocError(null);
 
+    // DELIVERY: keep the exact pin so it can be saved with the order
+    setDeliveryCoords({ lat: loc.lat, lng: loc.lng });
+
     // Prefill the checkout address with what they picked
     setCustomerInfo((prev) => ({ ...prev, address: loc.address }));
 
@@ -341,8 +200,13 @@ export default function ChipsBaseApp() {
     setLocError(null);
   };
 
+  // Cart is capped at what's actually in stock
   const addToCart = (id: number) => {
-    setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
+    setCart((prev) => {
+      const current = prev[id] || 0;
+      if (current >= getAvailable(id)) return prev;
+      return { ...prev, [id]: current + 1 };
+    });
   };
 
   const removeFromCart = (id: number) => {
@@ -376,7 +240,9 @@ export default function ChipsBaseApp() {
       return;
     }
 
-    setIsSubmitting(true); 
+    setIsSubmitting(true);
+
+    const stockItems = Object.entries(cart).map(([id, qty]) => ({ id: Number(id), qty }));
 
     const orderItemsText = Object.entries(cart)
       .map(([id, quantity]) => {
@@ -389,6 +255,26 @@ export default function ChipsBaseApp() {
     const totalPrice = getCartTotal();
 
     try {
+      // 1. Reserve stock (all-or-nothing)
+      const { error: stockError } = await supabase.rpc("adjust_stock", {
+        p_items: stockItems,
+        p_direction: -1,
+      });
+
+      if (stockError) {
+        const m = stockError.message.match(/out_of_stock:(\d+)/);
+        const name = MENU_ITEMS.find((i) => i.id === Number(m?.[1]))?.name;
+        alert(
+          name
+            ? `Sorry, "${name}" has just run out. Please reduce or remove it and try again.`
+            : "We couldn't reserve your items. Please try again."
+        );
+        await loadStock();
+        setIsSubmitting(false);
+        return;
+      }
+
+      // 2. Save the order
       const { data, error } = await supabase
         .from("orders")
         .insert([
@@ -397,6 +283,8 @@ export default function ChipsBaseApp() {
             phone: customerInfo.phone,
             address: tableNumber ? `Table ${tableNumber} (Dine-in)` : customerInfo.address,
             table_number: tableNumber,
+            delivery_lat: tableNumber ? null : deliveryCoords?.lat ?? null, // exact pin for the rider
+            delivery_lng: tableNumber ? null : deliveryCoords?.lng ?? null,
             items: orderItemsText,
             totalprice: totalPrice,
             status: "Frying",
@@ -405,18 +293,21 @@ export default function ChipsBaseApp() {
         ])
         .select();
 
-      if (error) {
+      if (error || !data || data.length === 0) {
+        // Order didn't save: give the stock back
+        await supabase.rpc("adjust_stock", { p_items: stockItems, p_direction: 1 });
         alert("Slight network delay. Please submit your request once more.");
         setIsSubmitting(false);
-      } else if (data && data.length > 0) {
-        setCurrentOrderId(data[0].id);
-        setLiveStatus("Frying");
-        setFinalOrderTotal(totalPrice); 
-        setOrderPlaced(true);
-        setShowCheckoutModal(false);
-        setCart({});
-        setIdNumber(""); // Resets verification field state
+        return;
       }
+
+      setCurrentOrderId(data[0].id);
+      setLiveStatus("Frying");
+      setFinalOrderTotal(totalPrice);
+      setOrderPlaced(true);
+      setShowCheckoutModal(false);
+      setCart({});
+      setIdNumber(""); // Resets verification field state
     } catch (err) {
       console.error(err);
       setIsSubmitting(false);
@@ -442,7 +333,7 @@ export default function ChipsBaseApp() {
   // --- SCREEN 0: LAMP INTRO GATE ---
   // Safeguard: renders nothing if showIntro becomes true, preventing crashes
   if (showIntro) {
-    return null; 
+    return null;
   }
 
   // --- SCREEN 1: LOCATION CONCEALER / LANDING ---
@@ -467,7 +358,7 @@ export default function ChipsBaseApp() {
 
           <div className="p-8">
 
-          <h1 className="text-2xl font-black text-gray-900 mb-2 tracking-tight">SADYBECH HOTEL</h1>
+          <h1 className="text-2xl font-black text-gray-900 mb-2 tracking-tight">SEASONS HOTEL</h1>
           <p className="text-gray-500 text-sm px-4 mb-8 leading-relaxed">
             Please share your location to discover menus available for quick delivery directly to your Table.
           </p>
@@ -520,7 +411,7 @@ export default function ChipsBaseApp() {
     return (
       <div className="min-h-screen bg-[#FFFDF6] flex flex-col items-center justify-center p-6 font-sans">
         <div className="max-w-md w-full bg-white rounded-3xl p-8 shadow-xl border border-gray-100 text-center">
-          
+
           <div className="w-20 h-20 bg-amber-50 text-3xl rounded-full flex items-center justify-center mx-auto mb-6 border border-amber-100">
             {(liveStatus === "Frying" || liveStatus === "Pending") && "🍳"}
             {(liveStatus === "Transit" || liveStatus === "Out for Delivery") && (tableNumber ? "🍽️" : "🛵")}
@@ -532,7 +423,7 @@ export default function ChipsBaseApp() {
             {(liveStatus === "Transit" || liveStatus === "Out for Delivery") && (tableNumber ? "Coming To Your Table" : "In Transit")}
             {liveStatus === "Delivered" && (tableNumber ? "Order Served" : "Order Delivered")}
           </h1>
-          
+
           <p className="text-gray-500 text-xs mt-1 mb-8">
             Order Reference: <span className="text-gray-900 font-bold font-mono">#{currentOrderId}</span>
           </p>
@@ -541,15 +432,15 @@ export default function ChipsBaseApp() {
           <div className="w-full px-4 mb-8 relative">
             <div className="flex justify-between items-center relative z-10">
               {["Kitchen", tableNumber ? "Serving" : "Transit", tableNumber ? "Served" : "Arrived"].map((stepName, idx) => {
-                const isActive = 
-                  (idx === 0) || 
+                const isActive =
+                  (idx === 0) ||
                   (idx === 1 && (liveStatus === "Transit" || liveStatus === "Out for Delivery" || liveStatus === "Delivered")) ||
                   (idx === 2 && liveStatus === "Delivered");
                 return (
                   <div key={stepName} className="flex flex-col items-center">
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs transition-all duration-500 font-bold ${
-                      isActive 
-                        ? "bg-[#FFC014] text-gray-950 shadow-sm" 
+                      isActive
+                        ? "bg-[#FFC014] text-gray-950 shadow-sm"
                         : "bg-gray-100 text-gray-400"
                     }`}>
                       {idx + 1}
@@ -560,7 +451,7 @@ export default function ChipsBaseApp() {
               })}
             </div>
             <div className="absolute top-4 left-10 right-10 h-1 bg-gray-100 -z-0">
-              <div 
+              <div
                 className="h-full bg-[#FFC014] transition-all duration-500"
                 style={{
                   width: (liveStatus === "Frying" || liveStatus === "Pending") ? "0%" : (liveStatus === "Transit" || liveStatus === "Out for Delivery") ? "50%" : "100%"
@@ -573,14 +464,14 @@ export default function ChipsBaseApp() {
             <div className="flex justify-between"><span className="text-gray-400 font-medium">Customer:</span> <b className="text-gray-900 font-bold">{customerInfo.name}</b></div>
             <div className="flex justify-between"><span className="text-gray-400 font-medium">Phone:</span> <b className="text-gray-900 font-mono">{customerInfo.phone}</b></div>
             <div className="flex justify-between items-start gap-4"><span className="text-gray-400 font-medium whitespace-nowrap">{tableNumber ? "Seated At:" : "Deliver To:"}</span> <b className="text-gray-900 text-right leading-snug">{tableNumber ? `Table ${tableNumber}` : customerInfo.address}</b></div>
-            
+
             <div className="pt-3.5 border-t border-gray-200 flex items-center justify-between text-gray-900">
               <span className="text-xs text-gray-500 font-medium">Total Price</span>
               <span className="text-base font-black text-gray-900 font-mono">Ksh {finalOrderTotal}</span>
             </div>
           </div>
 
-          <button 
+          <button
             onClick={() => {
               setOrderPlaced(false);
               setCart({});
@@ -604,11 +495,11 @@ export default function ChipsBaseApp() {
     <div className="min-h-screen bg-white text-gray-900 font-sans">
       <header className="sticky top-0 z-40 bg-white border-b border-gray-100 px-6 py-6 shadow-sm">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-6">
-          
+
           <div className="flex-1 space-y-1">
             <div className="flex items-center gap-3">
               <h1 className="text-3xl font-black tracking-tight text-gray-900 uppercase">
-                SADYBECH HOTEL
+                SEASONS HOTEL
               </h1>
               <span className={`px-2.5 py-0.5 rounded-full text-[10px] tracking-wide font-bold uppercase ${
                 isOpen ? "bg-[#23A158] text-white" : "bg-gray-200 text-gray-600"
@@ -622,24 +513,24 @@ export default function ChipsBaseApp() {
               )}
             </div>
             <p className="text-gray-500 text-xs md:text-sm max-w-xl font-normal leading-relaxed">
-              ⚡ Delivered hot and fresh.
+               Delivered hot and fresh.
             </p>
           </div>
 
           <div className="flex items-center gap-4 shrink-0">
             <div className="h-16 w-16 rounded-2xl overflow-hidden shadow-sm bg-gray-100 hidden sm:block">
-              <img 
-                src="https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500&auto=format&fit=crop&q=60" 
-                alt="SADYBECH HOTEL" 
+              <img
+                src="https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500&auto=format&fit=crop&q=60"
+                alt="SEASONS HOTEL"
                 className="w-full h-full object-cover"
               />
             </div>
 
-            <button 
+            <button
               onClick={() => setShowCartDrawer(true)}
               className="relative bg-[#FFC014] p-3.5 rounded-full text-gray-950 hover:bg-[#e6ac10] transition-all flex items-center justify-center shadow-md"
             >
-              <span className="text-xl">🛒</span>
+              <span className="text-xl"></span>
               {getCartCount() > 0 && (
                 <span className="absolute -top-1 -right-1 bg-gray-900 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center shadow-sm">
                   {getCartCount()}
@@ -671,7 +562,7 @@ export default function ChipsBaseApp() {
             muted
             loop
             playsInline
-            aria-label="Fresh chips being prepared at SADYBECH HOTEL"
+            aria-label="Fresh chips being prepared at SEASONS HOTEL"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/25 to-black/5" />
           <div className="relative z-10 min-h-[260px] sm:min-h-[340px] flex items-end p-6 sm:p-8">
@@ -694,7 +585,7 @@ export default function ChipsBaseApp() {
       <div className="max-w-5xl mx-auto px-6 mt-8">
         {/* Search bar */}
         <div className="relative w-full mb-4">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></span>
           <input
             type="text"
             value={searchQuery}
@@ -742,19 +633,26 @@ export default function ChipsBaseApp() {
       <div className="px-6 mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 max-w-5xl mx-auto">
         {visibleItems.map((item) => {
           const quantity = cart[item.id] || 0;
+          const available = getAvailable(item.id);
+          const soldOut = available <= 0;
+          const atLimit = quantity >= available;
           return (
-            <div 
-              key={item.id} 
-              className="group bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1.5 border border-gray-100 flex flex-col justify-between transition-all duration-300 ease-out will-change-transform"
+            <div
+              key={item.id}
+              className={`group bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1.5 border border-gray-100 flex flex-col justify-between transition-all duration-300 ease-out will-change-transform ${
+                soldOut ? "opacity-60" : ""
+              }`}
             >
               <div className="relative h-48 w-full bg-gray-50 overflow-hidden">
                 <div className="absolute top-3 left-3 z-10 bg-white/90 backdrop-blur-sm px-2.5 py-0.5 rounded-full text-[10px] font-bold text-gray-800 shadow-sm">
                   {item.tag}
                 </div>
-                <img 
-                  src={item.image} 
-                  alt={item.name} 
-                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105" 
+                <img
+                  src={item.image}
+                  alt={item.name}
+                  className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105 ${
+                    soldOut ? "grayscale" : ""
+                  }`}
                 />
               </div>
 
@@ -769,22 +667,34 @@ export default function ChipsBaseApp() {
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-gray-50">
-                  <span className="text-base text-gray-900 font-extrabold font-mono">
-                    Ksh {item.price}
-                  </span>
+                  <div>
+                    <span className="text-base text-gray-900 font-extrabold font-mono">
+                      Ksh {item.price}
+                    </span>
+                    {!soldOut && available <= 5 && (
+                      <span className="block text-[10px] font-bold text-rose-500">
+                        Only {available} left
+                      </span>
+                    )}
+                  </div>
 
-                  {quantity > 0 ? (
+                  {soldOut ? (
+                    <span className="bg-gray-100 text-gray-400 font-bold text-xs px-4 py-2 rounded-full">
+                      Sold out
+                    </span>
+                  ) : quantity > 0 ? (
                     <div className="flex items-center bg-[#FFC014] rounded-full p-0.5 shadow-sm">
-                      <button 
+                      <button
                         onClick={() => removeFromCart(item.id)}
                         className="px-2.5 py-1 text-gray-950 hover:opacity-70 text-xs font-bold transition"
                       >
                         —
                       </button>
                       <span className="px-1.5 font-mono text-xs font-extrabold text-gray-950">{quantity}</span>
-                      <button 
+                      <button
                         onClick={() => addToCart(item.id)}
-                        className="px-2.5 py-1 text-gray-950 hover:opacity-70 text-xs font-bold transition"
+                        disabled={atLimit}
+                        className="px-2.5 py-1 text-gray-950 hover:opacity-70 text-xs font-bold transition disabled:opacity-30 disabled:cursor-not-allowed"
                       >
                         +
                       </button>
@@ -810,7 +720,7 @@ export default function ChipsBaseApp() {
 
           {/* Brand */}
           <h2 className="text-2xl font-black tracking-tight text-white uppercase">
-            SADYBECH HOTEL
+            SEASONS HOTEL
           </h2>
 
           {/* Notice */}
@@ -861,7 +771,7 @@ export default function ChipsBaseApp() {
 
           {/* Copyright */}
           <p className="text-xs text-stone-500">
-            Copyright © {new Date().getFullYear()} SADYBECH HOTEL. All Rights Reserved.
+            Copyright © {new Date().getFullYear()} SEASONS HOTEL. All Rights Reserved.
           </p>
         </div>
       </footer>
@@ -906,7 +816,13 @@ export default function ChipsBaseApp() {
                         <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-full">
                           <button onClick={() => removeFromCart(item.id)} className="px-2 text-gray-600 font-bold text-xs">—</button>
                           <span className="text-xs font-mono font-bold text-gray-900 px-1">{qty}</span>
-                          <button onClick={() => addToCart(item.id)} className="px-2 text-gray-600 font-bold text-xs">+</button>
+                          <button
+                            onClick={() => addToCart(item.id)}
+                            disabled={getAvailable(item.id) <= qty}
+                            className="px-2 text-gray-600 font-bold text-xs disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            +
+                          </button>
                         </div>
                       </div>
                     );
@@ -939,12 +855,12 @@ export default function ChipsBaseApp() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white text-gray-900 rounded-3xl w-full max-w-md p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto border border-gray-100">
             <h2 className="text-lg font-black text-center text-gray-900 tracking-tight mb-6">Delivery Details</h2>
-            
+
             <form onSubmit={handleCheckout} className="space-y-4 text-xs">
               <div>
                 <label className="block text-gray-500 font-bold uppercase tracking-wider text-[10px] mb-1">Your Full Name</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   required
                   placeholder="e.g., John Doe"
                   value={customerInfo.name}
@@ -955,8 +871,8 @@ export default function ChipsBaseApp() {
 
               <div>
                 <label className="block text-gray-500 font-bold uppercase tracking-wider text-[10px] mb-1">Phone Number</label>
-                <input 
-                  type="tel" 
+                <input
+                  type="tel"
                   required
                   placeholder="e.g., 0712345678"
                   value={customerInfo.phone}
@@ -968,7 +884,7 @@ export default function ChipsBaseApp() {
               {!tableNumber && (
                 <div>
                   <label className="block text-gray-500 font-bold uppercase tracking-wider text-[10px] mb-1">Delivery Address</label>
-                  <textarea 
+                  <textarea
                     required
                     rows={2}
                     placeholder="Apartment, building, house number or estate directions..."
@@ -976,14 +892,23 @@ export default function ChipsBaseApp() {
                     onChange={(e) => setCustomerInfo({ ...customerInfo, address: e.target.value })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#FFC014] text-sm resize-none"
                   />
+                  {deliveryCoords ? (
+                    <p className="mt-1.5 text-[11px] text-emerald-600 font-semibold">
+                      📍 Exact location pinned for your rider
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] text-amber-600">
+                      No map pin saved. Add clear directions in the address above.
+                    </p>
+                  )}
                 </div>
               )}
 
               {needsIdVerification && (
                 <div className="p-4 bg-amber-50 border border-amber-100 rounded-xl space-y-2">
                   <label className="block text-amber-900 font-bold text-xs">National ID Number</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     required={needsIdVerification}
                     placeholder="Enter ID for verification"
                     value={idNumber}
