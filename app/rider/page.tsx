@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import "leaflet/dist/leaflet.css";
 import { supabase } from "../supabase";
 
 interface Order {
@@ -23,8 +24,11 @@ interface Rider {
 }
 
 type Point = { lat: number; lng: number };
+type Route = { coords: [number, number][]; minutes: number; km: number };
 
-// Straight-line distance in km between two GPS points
+const SESSION_MS = 12 * 60 * 60 * 1000; // a login lasts one 12-hour shift
+
+// Straight-line distance in km (fallback when no road route is available)
 const distanceKm = (a: Point, b: Point) => {
   const R = 6371;
   const rad = (d: number) => (d * Math.PI) / 180;
@@ -36,22 +40,193 @@ const distanceKm = (a: Point, b: Point) => {
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 
+// ---------- Map (Leaflet + OpenStreetMap, loaded in the browser only) ----------
+function DeliveryMap({
+  me,
+  dest,
+  line,
+}: {
+  me: Point | null;
+  dest: Point | null;
+  line: [number, number][] | null;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<any>(null);
+  const ly = useRef<any>({});
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const L = (await import("leaflet")).default;
+      if (cancelled || !el.current || map.current) return;
+      const m = L.map(el.current, { zoomControl: false }).setView([3.1199, 35.5964], 14);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap",
+      }).addTo(m);
+      map.current = m;
+      ly.current = { L };
+      setTimeout(() => m.invalidateSize(), 100);
+      setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+      map.current?.remove();
+      map.current = null;
+      ly.current = {};
+      setReady(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    const m = map.current;
+    const L = ly.current.L;
+    if (!ready || !m || !L) return;
+
+    // Rider (blue dot)
+    if (me) {
+      if (ly.current.me) ly.current.me.setLatLng([me.lat, me.lng]);
+      else
+        ly.current.me = L.marker([me.lat, me.lng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: "",
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+            html: '<div style="width:22px;height:22px;border-radius:50%;background:#2563eb;border:4px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4);box-sizing:border-box"></div>',
+          }),
+        }).addTo(m);
+    }
+
+    // Customer (red pin)
+    if (dest) {
+      if (ly.current.pin) ly.current.pin.setLatLng([dest.lat, dest.lng]);
+      else
+        ly.current.pin = L.marker([dest.lat, dest.lng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: "",
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+            html: '<div style="width:28px;height:28px;border-radius:50%;background:#dc2626;border:4px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4);box-sizing:border-box;display:flex;align-items:center;justify-content:center"><div style="width:8px;height:8px;border-radius:50%;background:#fff"></div></div>',
+          }),
+        }).addTo(m);
+    } else if (ly.current.pin) {
+      ly.current.pin.remove();
+      ly.current.pin = undefined;
+    }
+
+    // Route: road route if we have it, otherwise a dashed straight line
+    if (ly.current.line) {
+      ly.current.line.remove();
+      ly.current.line = undefined;
+    }
+    const pts: [number, number][] | null =
+      line ?? (me && dest ? [[me.lat, me.lng], [dest.lat, dest.lng]] : null);
+    if (pts) {
+      ly.current.line = L.polyline(pts, {
+        color: "#f59e0b",
+        weight: 6,
+        opacity: 0.95,
+        dashArray: line ? undefined : "8 10",
+      }).addTo(m);
+    }
+
+    // Re-frame only when the destination changes or the first GPS fix arrives
+    const key = `${dest ? `${dest.lat},${dest.lng}` : "none"}|${me ? "fix" : "nofix"}`;
+    if (ly.current.fitKey !== key) {
+      ly.current.fitKey = key;
+      if (me && dest) {
+        m.fitBounds(
+          L.latLngBounds([[me.lat, me.lng], [dest.lat, dest.lng]]),
+          { padding: [50, 50] }
+        );
+      } else if (me) m.setView([me.lat, me.lng], 16);
+      else if (dest) m.setView([dest.lat, dest.lng], 16);
+    }
+  }, [ready, me, dest, line]);
+
+  return <div ref={el} className="absolute inset-0" />;
+}
+
+// ---------- Page ----------
 export default function RiderPage() {
   const [riderId, setRiderId] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [rider, setRider] = useState<Rider | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [pos, setPos] = useState<Point | null>(null); // rider's live position
+  const [route, setRoute] = useState<Route | null>(null);
   const knownIds = useRef<Set<number>>(new Set());
   const firstLoad = useRef(true);
+  const posRef = useRef<Point | null>(null);
+  posRef.current = pos;
 
-  // Identify the rider from their personal link (and remember it on this phone)
+  // PIN login state
+  const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  // Restore a saved login (valid for one 12-hour shift)
   useEffect(() => {
-    const fromLink = new URLSearchParams(window.location.search).get("id");
-    if (fromLink) localStorage.setItem("riderId", fromLink);
-    setRiderId(fromLink ?? localStorage.getItem("riderId"));
+    try {
+      const saved = JSON.parse(localStorage.getItem("riderSession") || "null");
+      if (saved?.id && Date.now() - saved.at < SESSION_MS) setRiderId(saved.id);
+      else localStorage.removeItem("riderSession");
+    } catch {
+      localStorage.removeItem("riderSession");
+    }
     setChecked(true);
   }, []);
+
+  const login = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loggingIn) return;
+    setLoggingIn(true);
+    setLoginError(null);
+
+    const { data, error } = await supabase.rpc("rider_login", { p_phone: phone, p_pin: pin });
+    setLoggingIn(false);
+
+    if (error || !data || data.length === 0) {
+      setLoginError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
+    const result = data[0];
+    if (result.out_status === "locked") {
+      setLoginError("Too many wrong attempts. Try again in 15 minutes.");
+      return;
+    }
+    if (result.out_status !== "ok") {
+      setLoginError("Wrong phone number or PIN.");
+      setPin("");
+      return;
+    }
+
+    localStorage.setItem("riderSession", JSON.stringify({ id: result.out_id, at: Date.now() }));
+    setPin("");
+    setRiderId(result.out_id);
+  };
+
+  const logout = async () => {
+    if (rider?.status === "busy") {
+      alert("Finish your current delivery before logging out.");
+      return;
+    }
+    // Make sure a logged-out rider doesn't stay in the kitchen's dropdown
+    if (riderId && rider?.status === "available") {
+      await supabase.from("riders").update({ status: "off_duty" }).eq("id", riderId);
+    }
+    localStorage.removeItem("riderSession");
+    knownIds.current.clear();
+    firstLoad.current = true;
+    setRider(null);
+    setOrders([]);
+    setRoute(null);
+    setRiderId(null);
+  };
 
   const load = async (id: string) => {
     const [r, o] = await Promise.all([
@@ -86,7 +261,7 @@ export default function RiderPage() {
     };
   }, [riderId]);
 
-  // Track the rider's position while on duty (for distance); upload it only while carrying an order
+  // Track the rider's position while on duty; upload it only while carrying an order
   const onDuty = !!rider && rider.status !== "off_duty";
   const delivering = orders.length > 0;
   useEffect(() => {
@@ -126,6 +301,51 @@ export default function RiderPage() {
     };
   }, [rider?.status]);
 
+  // The order on screen (a rider only ever holds one at a time)
+  const order = orders[0] ?? null;
+  const dest: Point | null =
+    order?.delivery_lat && order?.delivery_lng
+      ? { lat: order.delivery_lat, lng: order.delivery_lng }
+      : null;
+  const destKey = dest ? `${dest.lat},${dest.lng}` : null;
+  const hasFix = !!pos;
+
+  // Road route + ETA from OpenStreetMap's public routing service, refreshed every minute
+  useEffect(() => {
+    if (!destKey || !hasFix) {
+      setRoute(null);
+      return;
+    }
+    const [dLat, dLng] = destKey.split(",").map(Number);
+    let cancelled = false;
+    const fetchRoute = async () => {
+      const here = posRef.current;
+      if (!here) return;
+      try {
+        const res = await fetch(
+          `https://router.project-osrm.org/route/v1/driving/${here.lng},${here.lat};${dLng},${dLat}?overview=full&geometries=geojson`
+        );
+        const json = await res.json();
+        const r = json.routes?.[0];
+        if (!cancelled && r) {
+          setRoute({
+            coords: r.geometry.coordinates.map(([x, y]: number[]) => [y, x] as [number, number]),
+            minutes: Math.max(1, Math.round(r.duration / 60)),
+            km: r.distance / 1000,
+          });
+        }
+      } catch {
+        /* no route available: the map falls back to a straight line */
+      }
+    };
+    fetchRoute();
+    const t = setInterval(fetchRoute, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [destKey, hasFix]);
+
   const toggleDuty = async () => {
     if (!rider || rider.status === "busy") return;
     const next = rider.status === "available" ? "off_duty" : "available";
@@ -144,8 +364,7 @@ export default function RiderPage() {
     else load(riderId);
   };
 
-  // Opens Google Maps turn-by-turn from the rider's current position to the customer's pin.
-  // No origin is given, so Maps starts from wherever the rider is right now.
+  // Google Maps turn-by-turn from the rider's current position to the customer's pin
   const mapsLink = (o: Order) => {
     const destination =
       o.delivery_lat && o.delivery_lng
@@ -156,109 +375,179 @@ export default function RiderPage() {
 
   if (!checked) return null;
 
+  // ---------- Login screen ----------
   if (!riderId) {
     return (
-      <div className="min-h-screen bg-stone-950 text-stone-300 flex items-center justify-center p-6 text-center text-sm">
-        Open your personal rider link to use this page.
+      <div className="min-h-screen bg-stone-100 text-stone-900 flex items-center justify-center p-6 font-sans">
+        <form
+          onSubmit={login}
+          className="w-full max-w-sm bg-white border border-stone-200 rounded-3xl p-6 shadow-xl space-y-4"
+        >
+          <div className="text-center">
+            <div className="text-4xl mb-2">🛵</div>
+            <h1 className="text-xl font-black tracking-tight">Rider Login</h1>
+            <p className="text-xs text-stone-500 mt-1">Seasons Hotel deliveries</p>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+              Phone Number
+            </label>
+            <input
+              type="tel"
+              required
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="e.g., 0712345678"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full bg-stone-50 border border-stone-300 rounded-xl px-4 py-3 text-sm font-mono focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
+              PIN
+            </label>
+            <input
+              type="password"
+              required
+              inputMode="numeric"
+              pattern="[0-9]*"
+              minLength={4}
+              maxLength={6}
+              autoComplete="current-password"
+              placeholder="4 to 6 digits"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              className="w-full bg-stone-50 border border-stone-300 rounded-xl px-4 py-3 text-sm font-mono tracking-widest focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          {loginError && (
+            <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+              {loginError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loggingIn}
+            className="w-full bg-amber-500 hover:bg-amber-600 text-stone-950 font-extrabold text-sm py-3.5 rounded-xl transition active:scale-95 disabled:opacity-50"
+          >
+            {loggingIn ? "Checking…" : "Log in"}
+          </button>
+        </form>
       </div>
     );
   }
 
+  // ---------- Map-first screen ----------
   const statusLabel =
     rider?.status === "busy" ? "On delivery" : rider?.status === "available" ? "On duty" : "Off duty";
 
+  const km = route ? route.km : pos && dest ? distanceKm(pos, dest) : null;
+
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100 p-4 font-sans">
-      <div className="mx-auto max-w-md">
-        <div className="flex items-center justify-between mb-5">
-          <div>
-            <h1 className="text-xl font-black tracking-tight">{rider?.name ?? "Rider"}</h1>
-            <p className="text-xs text-stone-500">{statusLabel}</p>
-          </div>
-          <button
-            onClick={toggleDuty}
-            disabled={rider?.status === "busy"}
-            className={`text-xs font-extrabold px-4 py-2.5 rounded-xl transition disabled:opacity-40 ${
-              rider?.status === "available"
-                ? "bg-stone-800 text-stone-300"
-                : "bg-emerald-500 text-stone-950"
-            }`}
-          >
-            {rider?.status === "available" ? "Go off duty" : "Go on duty"}
-          </button>
+    <div className="relative h-[100dvh] overflow-hidden bg-stone-200 font-sans text-stone-900">
+      {/* Map */}
+      <div className="absolute inset-x-0 top-0 h-[46%]">
+        <DeliveryMap me={pos} dest={dest} line={route?.coords ?? null} />
+      </div>
+
+      {/* Top bar */}
+      <div className="absolute left-4 right-4 top-4 z-[1100] flex items-center justify-between">
+        <div className="rounded-full bg-white px-4 py-2.5 text-sm font-extrabold shadow-md">
+          {rider?.name ?? "Rider"} · {statusLabel}
         </div>
+        <button
+          onClick={logout}
+          className="min-h-[44px] rounded-full bg-white px-4 text-sm font-bold shadow-md"
+        >
+          Log out
+        </button>
+      </div>
 
-        {orders.length === 0 ? (
-          <div className="text-center border-2 border-dashed border-stone-800 rounded-3xl py-16 px-6 text-stone-500 text-sm">
-            {rider?.status === "available"
-              ? "Waiting for the kitchen to assign you an order…"
-              : "Go on duty to receive orders."}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {orders.map((o) => (
-              <div key={o.id} className="bg-stone-900 border border-stone-800 rounded-3xl p-5 shadow-xl">
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <span className="text-[10px] font-mono text-stone-500">ORDER #{o.id}</span>
-                    <h2 className="font-extrabold text-lg leading-tight">{o.name}</h2>
-                  </div>
-                  <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full border bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
-                    🛵 Transit
+      {/* Bottom sheet */}
+      <div className="absolute inset-x-0 bottom-0 top-[42%] z-[1100] flex flex-col gap-2.5 overflow-y-auto rounded-t-[28px] bg-white px-5 pb-5 pt-3 shadow-[0_-6px_20px_rgba(0,0,0,0.12)]">
+        <div className="mx-auto mb-1 h-[5px] w-11 shrink-0 rounded-full bg-stone-300" />
+
+        {order ? (
+          <>
+            <div className="flex items-center justify-between">
+              <h1 className="text-[22px] font-extrabold leading-tight">{order.name}</h1>
+              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold">#{order.id}</span>
+            </div>
+            <p className="text-sm text-stone-600">{order.address}</p>
+
+            {dest ? (
+              <div className="flex flex-wrap gap-2">
+                <span className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-extrabold text-amber-900">
+                  {km !== null ? `${km.toFixed(1)} km` : "Getting your position…"}
+                </span>
+                {route && (
+                  <span className="rounded-full bg-stone-100 px-3 py-1.5 text-sm font-bold">
+                    about {route.minutes} min
                   </span>
-                </div>
-
-                <p className="text-sm text-stone-300 mb-2 leading-relaxed">{o.address}</p>
-
-                {/* Distance from the rider to the customer's pin */}
-                {o.delivery_lat && o.delivery_lng ? (
-                  <p className="text-xs text-stone-400 mb-3">
-                    📍{" "}
-                    {pos
-                      ? `${distanceKm(pos, { lat: o.delivery_lat, lng: o.delivery_lng }).toFixed(1)} km away`
-                      : "Getting your position…"}
-                  </p>
-                ) : (
-                  <p className="text-xs text-amber-500 mb-3">
-                    No GPS pin on this order. Call the customer to confirm the location.
-                  </p>
                 )}
-
-                <div className="bg-stone-950/60 border border-stone-800/40 rounded-2xl p-3 mb-3">
-                  <p className="text-sm font-bold text-stone-200 whitespace-pre-line leading-relaxed">
-                    {o.items?.replace(/,\s*/g, "\n")}
-                  </p>
-                </div>
-
-                <div className="flex justify-between items-center mb-4">
-                  <span className="text-[10px] text-stone-500 font-bold uppercase tracking-wider">Collect Total</span>
-                  <span className="font-black text-emerald-400">Ksh {o.totalprice}</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <a
-                    href={mapsLink(o)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-center text-xs font-bold py-3 rounded-xl border border-stone-700 hover:bg-stone-800"
-                  >
-                    Navigate
-                  </a>
-                  <a
-                    href={`tel:${o.phone}`}
-                    className="text-center text-xs font-bold py-3 rounded-xl border border-stone-700 hover:bg-stone-800"
-                  >
-                    Call
-                  </a>
-                  <button
-                    onClick={() => markDelivered(o.id)}
-                    className="text-xs font-extrabold py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white active:scale-95"
-                  >
-                    Delivered
-                  </button>
-                </div>
               </div>
-            ))}
+            ) : (
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                No GPS pin on this order. Call the customer to confirm the location.
+              </p>
+            )}
+
+            <div className="flex items-center justify-between gap-3 text-sm font-bold">
+              <span className="whitespace-pre-line">{order.items?.replace(/,\s*/g, "\n")}</span>
+              <span className="shrink-0 text-xl font-black">Ksh {order.totalprice}</span>
+            </div>
+
+            <div className="mt-auto flex gap-2.5 pt-1">
+              <a
+                href={mapsLink(order)}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-[56px] flex-1 items-center justify-center rounded-2xl bg-stone-900 text-base font-extrabold text-white"
+              >
+                Navigate
+              </a>
+              <a
+                href={`tel:${order.phone}`}
+                aria-label="Call customer"
+                className="flex min-h-[56px] w-14 items-center justify-center rounded-2xl border-2 border-stone-900 text-stone-900"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
+                </svg>
+              </a>
+            </div>
+            <button
+              onClick={() => markDelivered(order.id)}
+              className="min-h-[56px] shrink-0 rounded-2xl bg-green-700 text-[17px] font-black text-white active:scale-[0.99]"
+            >
+              Delivered
+            </button>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+            <h1 className="text-xl font-extrabold">
+              {rider?.status === "available" ? "You're on duty" : "You're off duty"}
+            </h1>
+            <p className="max-w-xs text-sm text-stone-600">
+              {rider?.status === "available"
+                ? "Waiting for the kitchen to assign you an order. Keep this page open."
+                : "Go on duty to receive orders from the kitchen."}
+            </p>
+            <button
+              onClick={toggleDuty}
+              className={`min-h-[56px] w-full max-w-xs rounded-2xl text-base font-extrabold ${
+                rider?.status === "available"
+                  ? "border-2 border-stone-900 text-stone-900"
+                  : "bg-green-700 text-white"
+              }`}
+            >
+              {rider?.status === "available" ? "Go off duty" : "Go on duty"}
+            </button>
           </div>
         )}
       </div>

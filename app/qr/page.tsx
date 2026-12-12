@@ -30,7 +30,7 @@ export default function TableQRCodes() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6 max-w-5xl mx-auto">
         {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
           <div key={n} className="break-inside-avoid border-2 border-gray-200 rounded-2xl p-5 flex flex-col items-center gap-3">
-            <p className="text-xs font-bold uppercase tracking-widest text-gray-500">SADYBECH HOTEL</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-gray-500">SEASONS HOTEL</p>
             <QRCodeSVG value={`${baseUrl}/?table=${n}`} size={150} />
             <p className="text-2xl font-black">Table {n}</p>
             <p className="text-[10px] text-gray-400">Scan to order</p>
