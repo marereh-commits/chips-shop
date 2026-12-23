@@ -378,15 +378,21 @@ export default function RiderPage() {
   // ---------- Login screen ----------
   if (!riderId) {
     return (
-      <div className="min-h-screen bg-stone-100 text-stone-900 flex items-center justify-center p-6 font-sans">
+      <div className="relative min-h-screen overflow-hidden bg-stone-900 font-sans text-stone-900">
+        {/* Full-page background image: save your picture as public/rider-hero.jpg */}
+        <img src="/images/rider-hero.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-l from-black/75 via-black/35 to-black/10" />
+
+        <div className="relative z-10 flex min-h-screen items-center justify-end px-4 py-8 sm:px-10 lg:px-20">
         <form
           onSubmit={login}
-          className="w-full max-w-sm bg-white border border-stone-200 rounded-3xl p-6 shadow-xl space-y-4"
+          className="w-full max-w-sm space-y-4 rounded-3xl bg-white/95 p-7 shadow-2xl backdrop-blur"
         >
-          <div className="text-center">
-            <div className="text-4xl mb-2">🛵</div>
-            <h1 className="text-xl font-black tracking-tight">Rider Login</h1>
-            <p className="text-xs text-stone-500 mt-1">Seasons Hotel deliveries</p>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-600">
+              Seasons Hotel
+            </p>
+            <h1 className="text-3xl font-black leading-tight tracking-tight">Rider Login</h1>
           </div>
 
           <div>
@@ -397,8 +403,8 @@ export default function RiderPage() {
               type="tel"
               required
               inputMode="tel"
-              autoComplete="tel"
-              placeholder="e.g., 0712345678"
+              autoComplete="off"
+              placeholder=""
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               className="w-full bg-stone-50 border border-stone-300 rounded-xl px-4 py-3 text-sm font-mono focus:outline-none focus:border-amber-500"
@@ -416,8 +422,8 @@ export default function RiderPage() {
               pattern="[0-9]*"
               minLength={4}
               maxLength={6}
-              autoComplete="current-password"
-              placeholder="4 to 6 digits"
+              autoComplete="off"
+              placeholder=""
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
               className="w-full bg-stone-50 border border-stone-300 rounded-xl px-4 py-3 text-sm font-mono tracking-widest focus:outline-none focus:border-amber-500"
@@ -438,6 +444,7 @@ export default function RiderPage() {
             {loggingIn ? "Checking…" : "Log in"}
           </button>
         </form>
+        </div>
       </div>
     );
   }
