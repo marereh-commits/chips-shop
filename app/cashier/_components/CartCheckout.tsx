@@ -1,7 +1,7 @@
 "use client";
 
-import { Dispatch, SetStateAction, useState } from "react";
-import { CartItem } from "../page";
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from "react";
+import type { CartItem } from "../page";
 
 interface CartCheckoutProps {
   cart: CartItem[];
@@ -9,120 +9,208 @@ interface CartCheckoutProps {
   onOrderComplete: () => void;
 }
 
-export default function CartCheckout({
-  cart,
-  setCart,
-  onOrderComplete,
-}: CartCheckoutProps) {
-  const [paymentMethod, setPaymentMethod] = useState<"Cash" | "M-Pesa">("Cash");
-  const [tableNumber, setTableNumber] = useState("");
+interface Payment {
+  receipt: string;
+  amount: number;
+  phone: string | null;
+  paid_at: string;
+}
+
+// The bill as it was when the prompt was sent, so later taps don't change a paid order
+interface Bill {
+  id: string;
+  items: CartItem[];
+  total: number;
+}
+
+// Set NEXT_PUBLIC_STK_ENABLED=true once Daraja is set up
+const STK = process.env.NEXT_PUBLIC_STK_ENABLED === "true";
+
+const sum = (items: CartItem[]) => items.reduce((s, i) => s + i.price * i.quantity, 0);
+
+export default function CartCheckout({ cart, onOrderComplete }: CartCheckoutProps) {
+  const [method, setMethod] = useState<"Cash" | "M-Pesa">("M-Pesa");
+  const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
+  const [waiting, setWaiting] = useState<Bill | null>(null); // waiting for PIN
+  const [unsaved, setUnsaved] = useState<Bill | null>(null); // paid, not yet in kitchen
+  const [message, setMessage] = useState("");
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const handled = useRef<string | null>(null);
+  const total = sum(cart);
+  const due = unsaved?.total ?? waiting?.total ?? total;
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  const handleCheckout = async () => {
-    if (cart.length === 0) return alert("Cart is empty");
+  const saveOrder = async (
+    items: CartItem[],
+    payment_method: "Cash" | "M-Pesa",
+    checkoutRequestId?: string
+  ) => {
     setLoading(true);
-
     try {
-      const response = await fetch("/api/orders/cashier-create", {
+      const res = await fetch("/api/orders/cashier-create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: cart,
-          total_amount: total,
-          payment_method: paymentMethod,
-          table_number: tableNumber.trim() || null,
-        }),
+        body: JSON.stringify({ items, total_amount: sum(items), payment_method, table_number: null, checkoutRequestId }),
       });
-
-      if (response.ok) {
-        alert("Order successfully processed!");
-        setTableNumber("");
-        onOrderComplete();
-      } else {
-        const data = await response.json().catch(() => null);
-        alert(data?.error || "Failed to process order.");
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Failed to process order.");
       }
+      setUnsaved(null);
+      setPhone("");
+      setMessage("Order sent.");
+      onOrderComplete();
+      return true;
     } catch (err) {
-      console.error(err);
-      alert("Network error. Please try again.");
+      setMessage(err instanceof Error ? err.message : "Network error.");
+      return false;
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="flex flex-col h-full p-6 justify-between">
-      <div>
-        <h2 className="text-xl font-bold border-b pb-4 mb-4">Current Bill</h2>
-        {cart.length === 0 ? (
-          <p className="text-gray-400 text-center py-12">No items selected</p>
-        ) : (
-          <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
-            {cart.map((item) => (
-              <div
-                key={item.id}
-                className="flex justify-between items-center text-sm"
-              >
-                <div>
-                  <p className="font-semibold">{item.name}</p>
-                  <p className="text-xs text-gray-500">
-                    KES {item.price} x {item.quantity}
-                  </p>
-                </div>
-                <span className="font-bold">KES {item.price * item.quantity}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+  useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/mpesa/status${waiting ? `?checkoutRequestId=${waiting.id}` : ""}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (stopped) return;
+        setPayments(data.payments);
+        if (!waiting || handled.current === waiting.id) return;
+        if (data.status === "PAID") {
+          handled.current = waiting.id;
+          setUnsaved(waiting);
+          setWaiting(null);
+          await saveOrder(waiting.items, "M-Pesa", waiting.id);
+        } else if (data.status === "FAILED") {
+          setWaiting(null);
+          setMessage("Payment not completed. Send the prompt again.");
+        }
+      } catch {
+        // the next check retries
+      }
+    };
+    load();
+    const timer = setInterval(load, 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting]);
 
-      <div className="border-t pt-4">
-        <div className="flex justify-between text-lg font-bold mb-4">
-          <span>Total:</span>
-          <span className="text-amber-600">KES {total}</span>
+  const sendPrompt = async () => {
+    setLoading(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/mpesa/stk-push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, amount: total, items: cart }),
+      });
+      const data = await res.json();
+      const id = data.checkoutRequestId ?? data.CheckoutRequestID;
+      if (!res.ok || !id) setMessage(data.error || "Prompt was not sent.");
+      else setWaiting({ id, items: cart, total });
+    } catch {
+      setMessage("Could not reach the server. Check Paid bills before trying again.");
+    }
+    setLoading(false);
+  };
+
+  const handleClick = () => {
+    if (unsaved) return saveOrder(unsaved.items, "M-Pesa", unsaved.id);
+    if (method === "Cash" || !STK) return saveOrder(cart, method);
+    return sendPrompt();
+  };
+
+  const disabled =
+    loading || !!waiting || (!unsaved && (cart.length === 0 || (STK && method === "M-Pesa" && !phone)));
+  const label = loading
+    ? "Processing..."
+    : waiting
+    ? "Waiting for customer's PIN..."
+    : unsaved
+    ? "Paid. Send order again"
+    : method === "Cash"
+    ? `Complete Order (KES ${total})`
+    : !STK
+    ? `Till payment confirmed, complete (KES ${total})`
+    : `Send PIN prompt (KES ${total})`;
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        <h2 className="text-xl font-bold border-b pb-3 mb-3">Current Bill</h2>
+        {cart.length === 0 && <p className="text-gray-400 text-center py-6">No items selected</p>}
+        {cart.map((item) => (
+          <div key={item.id} className="flex justify-between text-sm py-1">
+            <span>{item.name} x {item.quantity}</span>
+            <span className="font-bold">KES {item.price * item.quantity}</span>
+          </div>
+        ))}
+
+        <div className="flex justify-between text-lg font-bold border-t mt-3 py-3">
+          <span>{waiting || unsaved ? "Billed:" : "Total:"}</span>
+          <span className="text-amber-600">KES {due}</span>
         </div>
 
-        <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider mb-2">
-          Table Number
-        </p>
-        <input
-          type="number"
-          min={1}
-          placeholder="Optional (leave empty for counter)"
-          value={tableNumber}
-          onChange={(e) => setTableNumber(e.target.value)}
-          className="w-full border border-gray-200 rounded-lg px-3 py-2 mb-4 text-sm"
-        />
-
-        <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider mb-2">
-          Payment Option
-        </p>
-        <div className="grid grid-cols-2 gap-2 mb-4">
-          {(["Cash", "M-Pesa"] as const).map((method) => (
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          {(["Cash", "M-Pesa"] as const).map((m) => (
             <button
-              key={method}
+              key={m}
               type="button"
-              onClick={() => setPaymentMethod(method)}
-              className={`py-2 text-center font-bold rounded-lg border text-sm transition-all ${
-                paymentMethod === method
-                  ? "border-amber-500 bg-amber-50 text-amber-700"
-                  : "border-gray-200 text-gray-600"
+              disabled={!!waiting || !!unsaved}
+              onClick={() => setMethod(m)}
+              className={`py-2 font-bold rounded-lg border text-sm ${
+                method === m ? "border-amber-500 bg-amber-50 text-amber-700" : "border-gray-200 text-gray-600"
               }`}
             >
-              {method}
+              {m}
             </button>
           ))}
         </div>
 
+        {STK && method === "M-Pesa" && (
+          <input
+            type="tel"
+            placeholder="Customer's M-Pesa number, 07..."
+            value={phone}
+            disabled={!!waiting || !!unsaved}
+            onChange={(e) => setPhone(e.target.value)}
+            className="w-full border border-gray-200 rounded-lg px-3 py-2 mb-3 text-sm"
+          />
+        )}
+
         <button
-          onClick={handleCheckout}
-          disabled={loading || cart.length === 0}
-          className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white py-4 rounded-xl font-bold text-lg shadow-md transition-all active:scale-[0.99]"
+          onClick={handleClick}
+          disabled={disabled}
+          className="w-full bg-green-600 disabled:bg-gray-300 text-white py-3 rounded-xl font-bold"
         >
-          {loading ? "Processing..." : `Complete Order (KES ${total})`}
+          {label}
         </button>
+        {waiting && (
+          <button onClick={() => setWaiting(null)} className="w-full text-sm underline mt-2">
+            Stop waiting
+          </button>
+        )}
+        {message && <p role="status" className="text-sm mt-2">{message}</p>}
+      </div>
+
+      <div className="h-2/5 overflow-y-auto border-t-4 border-gray-200 p-4">
+        <h2 className="text-lg font-bold mb-2">Paid Bills</h2>
+        {payments.length === 0 && <p className="text-gray-400 text-sm">No payments yet.</p>}
+        {payments.map((p) => (
+          <div key={p.receipt} className="flex justify-between text-sm py-2 border-b border-gray-100">
+            <span>
+              <strong className="block">{p.phone ?? "M-Pesa"}</strong>
+              {p.receipt}, {new Date(p.paid_at).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })}
+            </span>
+            <span className="font-bold text-green-700">KES {p.amount}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

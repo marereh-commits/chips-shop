@@ -862,7 +862,7 @@ export default function ChipsBaseApp() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g., John Doe"
+                  placeholder=""
                   value={customerInfo.name}
                   onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#FFC014] text-sm"
@@ -874,7 +874,7 @@ export default function ChipsBaseApp() {
                 <input
                   type="tel"
                   required
-                  placeholder="e.g., 0712345678"
+                  placeholder=""
                   value={customerInfo.phone}
                   onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#FFC014] text-sm font-mono"

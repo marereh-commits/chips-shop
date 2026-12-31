@@ -1,7 +1,7 @@
 // src/app/cashier/page.tsx
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import MenuGrid from "./_components/MenuGrid";
 import OrderQueue from "./_components/OrderQueue";
 import CartCheckout from "./_components/CartCheckout";
@@ -29,13 +29,11 @@ export default function CashierDashboard() {
     });
   };
 
-  const clearCart = () => setCart([]);
+  const clearCart = useCallback(() => setCart([]), []);
 
   return (
     <div className="flex h-screen bg-gray-100 text-gray-900">
-      {/* LEFT COLUMN: 2/3 Width for Order Management / POS Menu */}
       <div className="flex flex-col w-2/3 border-r border-gray-200">
-        {/* Tab Navigation */}
         <div className="flex bg-white border-b border-gray-200 p-4 gap-4">
           <button
             onClick={() => setActiveTab("walk-in")}
@@ -55,17 +53,11 @@ export default function CashierDashboard() {
           </button>
         </div>
 
-        {/* Dynamic View Content */}
         <div className="flex-1 overflow-y-auto p-6">
-          {activeTab === "walk-in" ? (
-            <MenuGrid onSelectItem={addToCart} />
-          ) : (
-            <OrderQueue />
-          )}
+          {activeTab === "walk-in" ? <MenuGrid onSelectItem={addToCart} /> : <OrderQueue />}
         </div>
       </div>
 
-      {/* RIGHT COLUMN: 1/3 Width for Cart & Checkout */}
       <div className="w-1/3 bg-white flex flex-col h-full shadow-lg">
         <CartCheckout cart={cart} setCart={setCart} onOrderComplete={clearCart} />
       </div>
