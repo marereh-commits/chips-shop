@@ -25,7 +25,10 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     status: current?.data?.status ?? "PENDING",
-    payments: paid.data.map((t) => ({
+    // A prompt payment can be reported twice (callback and till): show each receipt once
+    payments: [
+      ...new Map(paid.data.map((t) => [t.receipt_number ?? t.checkout_request_id, t])).values(),
+    ].map((t) => ({
       receipt: t.receipt_number ?? t.checkout_request_id,
       amount: t.amount,
       phone: t.phone,
