@@ -14,15 +14,20 @@ export async function POST(request: Request) {
     // Created per request, so a missing key can't break the build
     const supabaseAdmin = createClient(url, serviceKey);
 
-    const { items, payment_method, table_number, checkoutRequestId } = await request.json();
+    const { items, payment_method, table_number, checkoutRequestId, manual_till } =
+      await request.json();
     if (!Array.isArray(items) || items.length === 0) return fail("No items in order", 400);
 
     const total = items.reduce((s: number, i: any) => s + i.price * i.quantity, 0);
     const table =
       typeof table_number === "string" && /^\d{1,3}$/.test(table_number) ? table_number : null;
 
+    // The cashier checked the till themselves, so there is no PIN prompt to verify
+    const manual = payment_method === "M-Pesa" && manual_till === true;
+
     // With the PIN prompt on, each confirmed payment can be used for one order only
-    const verify = payment_method === "M-Pesa" && process.env.NEXT_PUBLIC_STK_ENABLED === "true";
+    const verify =
+      payment_method === "M-Pesa" && !manual && process.env.NEXT_PUBLIC_STK_ENABLED === "true";
     if (verify) {
       if (!checkoutRequestId) return fail("Payment reference missing", 400);
       const { data: claimed, error } = await supabaseAdmin
@@ -60,7 +65,7 @@ export async function POST(request: Request) {
           items: itemsText,
           totalprice: total,
           status: "Frying",
-          payment_method,
+          payment_method: manual ? "M-Pesa (till)" : payment_method,
           source: "walk-in",
         },
       ])
